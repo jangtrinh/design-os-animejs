@@ -38,10 +38,6 @@ const EPSILON = 1e-4;
 // changed-check idiom as lastLineColor below, coarser since opacity is
 // visually forgiving at this scale.
 const VEIL_EPSILON = 0.005;
-// LINE_COLOR_PAPER_BG/BG_MIX_THRESHOLD moved to reduced-motion-controller.ts
-// (phase 02 §step 1) — nothing else here uses them. LINE_COLOR_DARK_BG stays
-// (defaultPoseFn below still needs it); the new module keeps its own copy
-// rather than a cross-import between peer modules for one hex literal.
 const LINE_COLOR_DARK_BG = 0xa7a29c;
 const DEFAULT_ACT_INDEX = 0;
 // No router/poseFn supplied -> always-active single-act behaviour, identical
@@ -131,6 +127,10 @@ export function createScrubController(args: {
       // wherever pSmooth was last left.
       pSmooth = state.p;
       armed = true;
+      // The veil and the overlay are shared: another act may have written them
+      // since, so nothing remembered from the last visit still holds.
+      lastApplied = lastVeil = Number.NaN;
+      lastLineColor = -1;
     }
 
     pSmooth = damp(pSmooth, state.p, DAMP_LAMBDA, dt);

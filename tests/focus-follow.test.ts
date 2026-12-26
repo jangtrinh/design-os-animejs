@@ -7,13 +7,17 @@ let listeners: Record<string, Listener>;
 let doc: { activeElement: unknown; addEventListener: (type: string, fn: Listener) => void };
 
 beforeEach(() => {
+  vi.useFakeTimers();
   listeners = {};
   const addEventListener = (type: string, fn: Listener) => void (listeners[type] = fn);
   doc = { activeElement: null, addEventListener };
-  vi.stubGlobal('window', { addEventListener });
+  vi.stubGlobal('window', { addEventListener, setTimeout });
   vi.stubGlobal('document', doc);
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 
 /** A link inside act `index`, or outside every act when `index` is null. */
 function link(index: number | null) {
@@ -46,6 +50,18 @@ describe('followFocus', () => {
     expect(heroLink.section.scrollIntoView).not.toHaveBeenCalled();
 
     listeners.focusin({ target: heroLink }); // a real Tab afterwards still counts
+    expect(heroLink.section.scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
+  it('follows the next Tab when returning to the tab did not focus the link again', () => {
+    followFocus((index) => index === 3);
+    const heroLink = link(0);
+    doc.activeElement = heroLink;
+    listeners.blur();
+    listeners.focus?.(); // the reader came back by clicking on plain text
+    vi.runAllTimers();
+
+    listeners.focusin({ target: heroLink });
     expect(heroLink.section.scrollIntoView).toHaveBeenCalledTimes(1);
   });
 });

@@ -8,6 +8,10 @@ export function followFocus(isActive: (actIndex: number) => boolean): void {
   window.addEventListener('blur', () => {
     focusedOnLeave = document.activeElement;
   });
+  // That focus arrives together with the window's own, so anything later is a real Tab.
+  window.addEventListener('focus', () => {
+    window.setTimeout(() => (focusedOnLeave = null));
+  });
 
   document.addEventListener('focusin', (event) => {
     const restored = event.target === focusedOnLeave;

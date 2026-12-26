@@ -8,11 +8,11 @@ import '@fontsource/jetbrains-mono/400.css';
 import { isWebGLAvailable, prefersReducedMotion } from './lib/motion-prefs';
 import { createSceneContext } from './scene/scene-setup';
 import { createRenderLoop } from './scene/render-loop';
-import { loadArmModel, type LoadedModel } from './scene/model-loader';
+import { loadArmModel } from './scene/model-loader';
 import { buildArmRig } from './scene/arm-rig';
 import { createWireframeOverlay } from './scene/wireframe-overlay';
 import { createHeroIntro } from './motion/hero-intro';
-import { wireActs, type ActWiring } from './motion/act-wiring';
+import { wireActs, wireActsWithoutScene, type ActWiring } from './motion/act-wiring';
 import { createLoaderOverlay } from './ui/loader-overlay';
 import { createHeroReveals } from './ui/hero-reveals';
 import { createPartLabels } from './ui/part-labels';
@@ -20,48 +20,37 @@ import { createTicker } from './ui/ticker';
 
 const RESIZE_DEBOUNCE_MS = 150;
 
-function showFallback(canvas: HTMLCanvasElement | null): void {
+const loader = createLoaderOverlay();
+const canvas = document.getElementById('scene-canvas') as HTMLCanvasElement | null;
+
+// No WebGL, or the 3D scene could not be built: hide the canvas and the loader
+// and let the copy, the links and the ticker follow the scroll without it.
+function showFallback(): void {
   document.getElementById('webgl-fallback')?.removeAttribute('hidden');
   if (canvas) canvas.hidden = true;
+  loader.hide();
+  createHeroReveals(true).showInstantly();
+
+  const loop = createRenderLoop(() => {});
+  const wiring = wireActsWithoutScene({ loop, ticker: createTicker() });
+  window.addEventListener('resize', () => wiring.refresh());
+  loop.start();
 }
 
 async function bootstrap(): Promise<void> {
-  const canvas = document.getElementById('scene-canvas') as HTMLCanvasElement | null;
-  const loader = createLoaderOverlay();
-  // Hoisted so both fallback branches below (no-WebGL, gltf load error) can
-  // reveal the headline instantly too, not just the happy path (M-4).
-  const reducedMotion = prefersReducedMotion();
-
   // Step 1: WebGL unavailable -> static fallback, no canvas/loader.
   if (!canvas || !isWebGLAvailable()) {
-    showFallback(canvas);
-    // M-4: spec §3 requires the poster + headline visible immediately in
-    // every fallback state; the reveal used to stay at CSS's initial
-    // opacity:0 because createHeroReveals() was never reached on this path.
-    createHeroReveals(reducedMotion).showInstantly();
-    loader.hide();
+    showFallback();
     return;
   }
 
   // Step 2: renderer/camera/lights + the single owned render loop.
+  const reducedMotion = prefersReducedMotion();
   const ctx = createSceneContext(canvas);
   const loop = createRenderLoop(() => ctx.render());
 
-  // Step 4: load gltf with real loader %; bail to fallback on failure.
-  let model: LoadedModel;
-  try {
-    model = await loadArmModel('/model/scene.gltf', (ratio) => loader.setProgress(ratio));
-  } catch (err) {
-    console.error('Failed to load arm model', err);
-    loader.showError('3D preview unavailable');
-    showFallback(canvas);
-    // M-4: same instant reveal as the no-WebGL branch, plus loader.hide() —
-    // without it the loading spinner overlay (z-index 1) stayed on top of
-    // the fallback poster forever since nothing ever called hide() here.
-    createHeroReveals(reducedMotion).showInstantly();
-    loader.hide();
-    return;
-  }
+  // Step 4: load gltf with real loader %; a failure ends in the catch below.
+  const model = await loadArmModel('/model/scene.gltf', (ratio) => loader.setProgress(ratio));
 
   // Steps 5-6: mount model, build Arm Rig + wireframe overlay, zero pose.
   ctx.scene.add(model.root);
@@ -134,5 +123,6 @@ async function bootstrap(): Promise<void> {
 }
 
 bootstrap().catch((err) => {
-  console.error('Bootstrap failed', err);
+  console.error('3D scene unavailable', err);
+  showFallback();
 });

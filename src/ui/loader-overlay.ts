@@ -3,7 +3,6 @@
 export interface LoaderOverlay {
   setProgress(r01: number): void;
   hide(): void;
-  showError(msg: string): void;
 }
 
 const HIDE_TRANSITION_MS = 400;
@@ -23,9 +22,6 @@ export function createLoaderOverlay(): LoaderOverlay {
       window.setTimeout(() => {
         overlay.setAttribute('hidden', '');
       }, HIDE_TRANSITION_MS);
-    },
-    showError(msg: string): void {
-      if (percent) percent.textContent = msg;
     },
   };
 }

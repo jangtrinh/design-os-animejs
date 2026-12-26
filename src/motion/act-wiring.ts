@@ -6,6 +6,7 @@ import { ACTS, createSectionRouter, type ActId } from './section-router';
 import { poseAtAct } from './act-tracks';
 import { createScrubController, type ScrubController } from './scrub-controller';
 import { createIdleMotion } from './idle-motion';
+import { trackSectionProgress } from './section-progress';
 import { createActReveals, type ActReveals } from '../ui/reveals';
 import { followFocus } from '../ui/focus-follow';
 import type { ArmRig } from '../scene/arm-rig';
@@ -30,6 +31,35 @@ export interface ActWiring {
   refresh(): void;
 }
 
+function findSections(): HTMLElement[] {
+  return ACTS.map((act) => {
+    const sectionEl = document.getElementById(act.domId);
+    if (!sectionEl) {
+      throw new Error(`act-wiring: section missing for act "${act.id}" (#${act.domId})`);
+    }
+    return sectionEl;
+  });
+}
+
+/** Page without its 3D scene: the copy, the links and the ticker still follow the scroll. */
+export function wireActsWithoutScene(args: { loop: RenderLoop; ticker: Ticker }): ActWiring {
+  const { loop, ticker } = args;
+  const sections = findSections().map((sectionEl) => trackSectionProgress(sectionEl));
+  const router = createSectionRouter({ onGlobal: (p) => ticker.update(p) });
+
+  loop.add(() => {
+    sections.forEach((section, index) => router.report(index, section.value()));
+    router.frame();
+  });
+  followFocus((index) => router.isActive(index));
+
+  return {
+    refresh(): void {
+      for (const section of sections) section.refresh();
+    },
+  };
+}
+
 export function wireActs(args: {
   rig: ArmRig;
   ctx: SceneContext;
@@ -45,16 +75,8 @@ export function wireActs(args: {
 }): ActWiring {
   const { rig, ctx, overlay, loop, reducedMotion, labels, ticker, veilEl } = args;
 
-  // Resolved once, reused by both the reveal map below and the controller
-  // loop — same lookup act-wiring.ts already did per-act, just hoisted so
-  // createActReveals() doesn't have to re-query the DOM a second time.
-  const sectionEls: HTMLElement[] = ACTS.map((act) => {
-    const sectionEl = document.getElementById(act.domId);
-    if (!sectionEl) {
-      throw new Error(`act-wiring: section missing for act "${act.id}" (#${act.domId})`);
-    }
-    return sectionEl;
-  });
+  // Resolved once, reused by both the reveal map below and the controller loop.
+  const sectionEls = findSections();
 
   const actReveals = new Map<ActId, ActReveals>();
   ACTS.forEach((act, index) => {

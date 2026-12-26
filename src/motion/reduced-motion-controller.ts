@@ -1,59 +1,68 @@
-// Pure lift of scrub-controller.ts's original reduced-motion branch (phase
-// 02 §step 1 — file-size prerequisite for the idle layer). Behaviour is
-// verbatim, only relocated so scrub-controller.ts stays under the project's
-// 200-line hard constraint after idle-motion wiring. `applyPose()`
-// (apply-scrub-pose.ts) stays the single writer of three.js state; this
-// module never mutates anything beyond what the original branch did.
+// prefers-reduced-motion version of an act: the scene holds one still pose per
+// act and cuts to the next one when the reader scrolls into it. No scrubbing,
+// no damping, no idle layer. `applyPose()` stays the single writer of arm,
+// camera and background state.
 import type { ArmRig } from '../scene/arm-rig';
 import type { SceneContext } from '../scene/scene-setup';
 import type { WireframeOverlay } from '../scene/wireframe-overlay';
-import { poseAt } from './scrub-tracks';
+import type { RenderLoop } from '../scene/render-loop';
+import type { ActPose } from './act-tracks';
+import type { ScrubController, ScrubRouter } from './scrub-controller';
 import { applyPose } from './apply-scrub-pose';
-import type { ScrubController } from './scrub-controller';
+import { trackSectionProgress } from './section-progress';
 
-// Same hex literals scrub-controller.ts used inline before the lift. Kept as
-// this module's own copy (not re-exported/shared) rather than a cross-import
-// between two peer modules for one hex literal each — scrub-controller.ts
-// keeps its own LINE_COLOR_DARK_BG for defaultPoseFn.
-const LINE_COLOR_DARK_BG = 0xa7a29c;
-const LINE_COLOR_PAPER_BG = 0x1a1a1a;
-const BG_MIX_THRESHOLD = 0.5;
+/**
+ * Local progress each act is frozen at, in section-router.ts's ACTS order.
+ * Every value has the zoom veil at 0. Hero stays at 0: dark background under
+ * its white text, full render, rest pose. Blueprint is fully exploded and
+ * labelled; zoom repeats that same frame, so crossing into it changes nothing.
+ */
+export const STILL_PROGRESS: readonly number[] = [0, 1, 0, 0.5, 1, 1];
 
 export function createReducedMotionController(args: {
+  sectionEl: HTMLElement;
   rig: ArmRig;
   ctx: SceneContext;
   overlay: WireframeOverlay;
+  loop: RenderLoop;
+  actIndex: number;
+  poseFn: (p: number) => ActPose;
+  router: ScrubRouter;
   onProgress?: (p: number) => void;
   veilEl?: HTMLElement;
 }): ScrubController {
-  const { rig, ctx, overlay, onProgress, veilEl } = args;
+  const { sectionEl, rig, ctx, overlay, loop, actIndex, poseFn, router, onProgress, veilEl } = args;
+  const stillP = STILL_PROGRESS[actIndex] ?? 0;
+  const section = trackSectionProgress(sectionEl);
+  let shown = false;
 
-  // Review findings M-3 + M-2 (locked together — same patch, per team-lead
-  // ruling): reduced-motion used to jump straight to poseAt(0.5), which (a)
-  // painted the "paper" background under the Hero's white text (1.26:1
-  // contrast, WCAG fail) and (b) posed the arm mid-scroll instead of the
-  // "full render now" the a11y branch promises. p=0 is the intentional
-  // reduced-motion pose: dark background, wireMix 0 (full PBR, no
-  // wireframe), zero arm pose — matches scene-setup.ts's default camera.
-  const pose = poseAt(0);
-  applyPose(pose, rig, ctx, overlay);
-  overlay.setLineColor(pose.bgMix > BG_MIX_THRESHOLD ? LINE_COLOR_PAPER_BG : LINE_COLOR_DARK_BG);
-  // One-shot: poseAt(0).veil is 0, guarantees the veil starts hidden.
-  if (veilEl) veilEl.style.opacity = String(pose.veil);
+  loop.add(() => {
+    router.report(actIndex, section.value());
+    if (!router.isActive(actIndex)) {
+      shown = false;
+      return;
+    }
+    if (shown) return;
+    shown = true;
 
-  // M-2: bootstrap's reduced-motion path never awaits anything (see
-  // main.ts), so no rAF has rendered yet when we get here — camera.project()
-  // inside labels.update() would read a stale/identity matrixWorldInverse
-  // and place labels off-screen. Force one render so the camera matrix is
-  // current before the single, static label projection below.
-  ctx.render();
-  onProgress?.(0);
+    const pose = poseFn(stillP);
+    applyPose(pose, rig, ctx, overlay);
+    rig.setExplode(pose.explode);
+    overlay.setLineColor(pose.lineColor);
+    if (veilEl) veilEl.style.opacity = String(pose.veil);
+    onProgress?.(stillP);
+  });
 
   return {
-    refresh(): void {},
-    destroy(): void {},
+    refresh(): void {
+      section.refresh();
+      shown = false; // part labels have to be projected again at the new size
+    },
+    destroy(): void {
+      section.destroy();
+    },
     progress(): number {
-      return 0;
+      return stillP;
     },
   };
 }

@@ -2,14 +2,10 @@
 // and background/wireframe mix. Instantiated once per act (main.ts, via
 // act-wiring.ts); a SectionRouter gates which instance is allowed to write
 // this frame (report-then-gate, see frame() below) so exactly one act drives
-// the scene at a time. anime.js's ScrollObserver drives a plain `{ p }` state
-// object (sync:true -> raw, unsmoothed progress, applied synchronously on
-// each native scroll event, independent of the render loop's engine.update()
-// calls); the render-loop frame callback then damps toward that raw target
-// and applies the resulting pose every frame — this keeps the single owned
-// RAF loop (render-loop.ts) as the only place that mutates three.js/overlay
-// state.
-import { createTimeline, onScroll } from 'animejs';
+// the scene at a time. section-progress.ts supplies the raw progress; the
+// render-loop frame callback damps toward that raw target and applies the
+// resulting pose every frame — this keeps the single owned RAF loop
+// (render-loop.ts) as the only place that mutates three.js/overlay state.
 import type { ArmRig } from '../scene/arm-rig';
 import type { SceneContext } from '../scene/scene-setup';
 import type { WireframeOverlay } from '../scene/wireframe-overlay';
@@ -19,12 +15,13 @@ import { applyPose } from './apply-scrub-pose';
 import type { ActPose } from './act-tracks';
 import type { SectionRouter } from './section-router';
 import { createReducedMotionController } from './reduced-motion-controller';
+import { trackSectionProgress } from './section-progress';
 import { withIdleOffset, type IdleMotion } from './idle-motion';
 
 // Router surface a controller needs: report every frame (even inactive), and
 // read whether it's the one act allowed to write camera/rig/background this
 // frame. Pick<> keeps this file decoupled from section-router.ts's DOM side.
-type ScrubRouter = Pick<SectionRouter, 'isActive' | 'report'>;
+export type ScrubRouter = Pick<SectionRouter, 'isActive' | 'report'>;
 
 export interface ScrubController {
   refresh(): void;
@@ -85,26 +82,12 @@ export function createScrubController(args: {
   } = args;
 
   if (reducedMotion) {
-    // Phase 02 §step 1: lifted verbatim into reduced-motion-controller.ts
-    // (file-size prerequisite for the idle layer below) — same poseAt(0),
-    // same LINE_COLOR_* rule, same ctx.render()-before-onProgress ordering,
-    // same no-op refresh/destroy, same progress() === 0.
-    return createReducedMotionController({ rig, ctx, overlay, onProgress, veilEl });
+    return createReducedMotionController({
+      sectionEl, rig, ctx, overlay, loop, actIndex, poseFn, router, onProgress, veilEl,
+    });
   }
 
-  const state = { p: 0 };
-  const observer = onScroll({
-    target: sectionEl,
-    axis: 'y',
-    sync: true,
-    enter: 'top top',
-    leave: 'bottom bottom',
-  });
-  const timeline = createTimeline({ defaults: { ease: 'linear' }, autoplay: observer }).add(
-    state,
-    { p: [0, 1], duration: 1000, ease: 'linear' },
-    0,
-  );
+  const section = trackSectionProgress(sectionEl);
 
   let pSmooth = 0;
   let lastApplied = Number.NaN; // NaN never equals itself -> forces first apply
@@ -116,7 +99,8 @@ export function createScrubController(args: {
     // Every act reports every frame, including inactive ones — the router
     // needs this frame's full picture to compute activeIndex; reporting
     // only when active would leave it reading last frame's stale value.
-    router.report(actIndex, state.p);
+    const p = section.value();
+    router.report(actIndex, p);
     if (!router.isActive(actIndex)) {
       armed = false;
       return;
@@ -125,7 +109,7 @@ export function createScrubController(args: {
       // Snap (not damp) on (re)activation so switching acts — including
       // scrolling back up into an earlier one — never damps in from
       // wherever pSmooth was last left.
-      pSmooth = state.p;
+      pSmooth = p;
       armed = true;
       // The veil and the overlay are shared: another act may have written them
       // since, so nothing remembered from the last visit still holds.
@@ -133,7 +117,7 @@ export function createScrubController(args: {
       lastLineColor = -1;
     }
 
-    pSmooth = damp(pSmooth, state.p, DAMP_LAMBDA, dt);
+    pSmooth = damp(pSmooth, p, DAMP_LAMBDA, dt);
 
     // Phase 02: idle-aware EPSILON early return. `idleOffset` is non-null
     // only for acts with nonzero idle weight and no reduced motion
@@ -180,15 +164,14 @@ export function createScrubController(args: {
 
   return {
     refresh(): void {
-      observer.refresh();
+      section.refresh();
       // N-6: force the next frame() to re-apply/re-project even if pSmooth
       // hasn't moved (EPSILON early-return above would otherwise leave
       // labels/ticker at their pre-resize pixel coordinates).
       lastApplied = Number.NaN;
     },
     destroy(): void {
-      timeline.revert();
-      observer.revert();
+      section.destroy();
     },
     progress(): number {
       return pSmooth;

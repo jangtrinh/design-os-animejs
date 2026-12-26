@@ -12,7 +12,8 @@ import type { RenderLoop } from '../src/scene/render-loop';
 
 export function makeFakes() {
   const setPose = vi.fn();
-  const rig = { setPose, pivotWorldPositions: vi.fn(), setExplode: vi.fn() } as unknown as ArmRig;
+  const setExplode = vi.fn();
+  const rig = { setPose, pivotWorldPositions: vi.fn(), setExplode } as unknown as ArmRig;
 
   const positionSet = vi.fn();
   const lookAt = vi.fn();
@@ -36,5 +37,5 @@ export function makeFakes() {
 
   const sectionEl = {} as HTMLElement;
 
-  return { rig, ctx, overlay, loop, sectionEl, setPose, positionSet, lookAt, setBackgroundMix, setMix, setLineColor, add };
+  return { rig, ctx, overlay, loop, sectionEl, setPose, setExplode, positionSet, lookAt, setBackgroundMix, setMix, setLineColor, add };
 }

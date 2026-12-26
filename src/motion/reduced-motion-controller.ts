@@ -1,7 +1,6 @@
 // prefers-reduced-motion version of an act: the scene holds one still pose per
 // act and cuts to the next one when the reader scrolls into it. No scrubbing,
-// no damping, no idle layer. `applyPose()` stays the single writer of arm,
-// camera and background state.
+// no damping, no idle layer.
 import type { ArmRig } from '../scene/arm-rig';
 import type { SceneContext } from '../scene/scene-setup';
 import type { WireframeOverlay } from '../scene/wireframe-overlay';
@@ -15,7 +14,7 @@ import { trackSectionProgress } from './section-progress';
  * Local progress each act is frozen at, in section-router.ts's ACTS order.
  * Every value has the zoom veil at 0. Hero stays at 0: dark background under
  * its white text, full render, rest pose. Blueprint is fully exploded and
- * labelled; zoom repeats that same frame, so crossing into it changes nothing.
+ * labelled; zoom repeats that same 3D frame, without the labels.
  */
 export const STILL_PROGRESS: readonly number[] = [0, 1, 0, 0.5, 1, 1];
 

@@ -79,6 +79,7 @@ describe('createScrubController — reduced-motion branch', () => {
   it('makes every act active as the reader scrolls, never behind the veil', () => {
     const { veilEl, local, scrollTo } = setup();
     ACTS.forEach((_act, index) => {
+      veilEl.style.opacity = '1'; // left behind by the act before
       scrollTo(index, 0.01);
       expect(activeIndex(local)).toBe(index);
       expect(veilEl.style.opacity).toBe('0');

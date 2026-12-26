@@ -14,6 +14,9 @@ function landingVh(domId: string): number {
   return rule ? Number(rule[1]) : 0;
 }
 
+/** Acts whose background has settled on paper; the other link targets stay dark. */
+const ON_PAPER = new Set(['blueprint']);
+
 const linkTargets = [...new Set([...html.matchAll(/href="#([\w-]+)"/g)].map((m) => m[1]))];
 
 describe('in-page links', () => {
@@ -27,9 +30,10 @@ describe('in-page links', () => {
     const p = landingVh(id) / ACTS[index].rangeVh;
     const local = ACTS.map((_act, i) => (i < index ? 1 : i === index ? p : 0));
 
+    expect(p).toBeLessThan(1); // further than its range is already the next act
     expect(activeIndex(local)).toBe(index);
     const pose = poseAtAct(index, p);
     expect(pose.veil).toBe(0);
-    expect([0, 1]).toContain(pose.bgMix);
+    expect(pose.bgMix).toBe(ON_PAPER.has(ACTS[index].id) ? 1 : 0);
   });
 });

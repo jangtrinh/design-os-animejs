@@ -7,6 +7,7 @@ import { poseAtAct } from './act-tracks';
 import { createScrubController, type ScrubController } from './scrub-controller';
 import { createIdleMotion } from './idle-motion';
 import { createActReveals, type ActReveals } from '../ui/reveals';
+import { followFocus } from '../ui/focus-follow';
 import type { ArmRig } from '../scene/arm-rig';
 import type { SceneContext } from '../scene/scene-setup';
 import type { WireframeOverlay } from '../scene/wireframe-overlay';
@@ -74,6 +75,7 @@ export function wireActs(args: {
     },
   });
   loop.add(() => router.frame());
+  followFocus((index) => router.isActive(index));
 
   // Phase 02: idle motion layer — additive Arm-Rig-only offsets (idle-
   // motion.ts). Registered right after the router so its clock advances

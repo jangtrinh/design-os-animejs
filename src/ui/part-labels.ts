@@ -4,10 +4,12 @@
 // anchors are generic per-node bbox centers (arm-rig.ts's real scene-graph
 // nodes), pose-invariant by construction — see localBboxCenter below.
 import * as THREE from 'three';
-import { leaderPoints, leaderPathD, type LeaderSide } from './leader-line-geometry';
+import { leaderPoints, leaderPathD, type LeaderSide, type Pt } from './leader-line-geometry';
 
 export interface PartLabels {
   update(p: number): void;
+  /** Re-measures the labels; call after a resize, before the next update(). */
+  refresh(): void;
 }
 
 interface CreatePartLabelsArgs {
@@ -24,9 +26,20 @@ interface LabelEntry {
   localCenter: THREE.Vector3;
   side: LeaderSide;
   revealAt: number;
-  // Captured once at creation (spec: never per frame) — labels are pinned by
-  // fixed-column CSS (left/right inset px), so their rect never moves.
-  labelPt: { x: number; y: number };
+  // Measured at creation and on refresh(), never per frame: the labels are
+  // pinned to the viewport edges, so only a resize moves them.
+  labelPt: Pt;
+}
+
+// Leader line starts at the label edge NEAREST the 3D anchor (right column ->
+// object sits to the left -> start at rect.left; left column -> object sits to
+// the right -> start at rect.right), then leaderPoints() adds LABEL_GAP_PX
+// moving further away from the text. Using the far edge here made the line run
+// back across the whole label and strike through the text (caught by comparing
+// real-browser screenshots with reference/f07.png).
+function lineStart(el: HTMLElement, side: LeaderSide): Pt {
+  const rect = el.getBoundingClientRect();
+  return { x: side === 'right' ? rect.left : rect.right, y: rect.top + rect.height / 2 };
 }
 
 // World box at capture time -> local point via worldToLocal. Pose-invariant:
@@ -53,7 +66,6 @@ export function createPartLabels(args: CreatePartLabelsArgs): PartLabels {
     svg?.appendChild(path);
 
     const side: LeaderSide = el.dataset.col === 'right' ? 'right' : 'left';
-    const rect = el.getBoundingClientRect();
 
     return {
       el,
@@ -62,14 +74,7 @@ export function createPartLabels(args: CreatePartLabelsArgs): PartLabels {
       localCenter: localBboxCenter(node),
       side,
       revealAt: Number(el.dataset.reveal ?? '0'),
-      // Leader line starts at the label edge NEAREST the 3D anchor (right
-      // column -> object sits to the left -> start at rect.left; left column
-      // -> object sits to the right -> start at rect.right), then
-      // leaderPoints() adds LABEL_GAP_PX moving further away from the text.
-      // Using the far edge here made the line run back across the whole
-      // label and strike through the text (phase-07 polish fix, caught by
-      // real-browser screenshot comparison against reference/f07.png).
-      labelPt: { x: side === 'right' ? rect.left : rect.right, y: rect.top + rect.height / 2 },
+      labelPt: lineStart(el, side),
     };
   });
 
@@ -83,7 +88,13 @@ export function createPartLabels(args: CreatePartLabelsArgs): PartLabels {
   const scratch = new THREE.Vector3();
 
   return {
+    refresh(): void {
+      for (const entry of entries) entry.labelPt = lineStart(entry.el, entry.side);
+    },
     update(p: number): void {
+      // The camera moved earlier in this frame and three.js refreshes its
+      // matrices only on render, so project() would still use the last pose.
+      camera.updateMatrixWorld();
       for (const entry of entries) {
         const { el, path, node, localCenter, side, revealAt, labelPt } = entry;
 

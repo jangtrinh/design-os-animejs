@@ -103,6 +103,7 @@ export function wireActs(args: {
   return {
     refresh(): void {
       router.refresh();
+      labels.refresh();
       for (const controller of controllers) controller.refresh();
     },
   };

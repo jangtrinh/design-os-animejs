@@ -19,13 +19,16 @@ section { position: relative; z-index: 1; }
 
 /* Act min-heights drive each act's own Scrub controller scroll range: range
    = height - 100vh (see section-router.ts's ACTS table + plan.md §step 3).
-   Verbatim from that table — no value edits in this phase. */
+   Verbatim from that table — no value edits in this phase.
+   scroll-margin-top: a link that stops at a section's own top shows the end of
+   the previous act, because the act starts at progress 0. The negative margin
+   lands past the point where the act's background and veil settle. */
 #act-hero { min-height: 180vh; }
-#act-blueprint { min-height: 400vh; }
+#act-blueprint { min-height: 400vh; scroll-margin-top: -60vh; }
 #act-zoom { min-height: 220vh; }
-#act-scroll { min-height: 300vh; }
-#act-clockwork { min-height: 300vh; }
-#act-outro { min-height: 230vh; }
+#act-scroll { min-height: 300vh; scroll-margin-top: -30vh; }
+#act-clockwork { min-height: 300vh; scroll-margin-top: -10vh; }
+#act-outro { min-height: 230vh; scroll-margin-top: -10vh; }
 
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
